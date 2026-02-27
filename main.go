@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/mattn/go-sqlite3"
 )
 
 const (
@@ -13,14 +13,6 @@ const (
 	ParcelStatusSent       = "sent"
 	ParcelStatusDelivered  = "delivered"
 )
-
-type Parcel struct {
-	Number    int
-	Client    int
-	Status    string
-	Address   string
-	CreatedAt string
-}
 
 type ParcelService struct {
 	store ParcelStore
@@ -79,94 +71,82 @@ func (s ParcelService) NextStatus(number int) error {
 		nextStatus = ParcelStatusSent
 	case ParcelStatusSent:
 		nextStatus = ParcelStatusDelivered
-	case ParcelStatusDelivered:
-		return nil
+	default:
+		return fmt.Errorf("невозможно изменить статус для посылки № %d: текущий статус %s", number, parcel.Status)
 	}
 
-	fmt.Printf("У посылки № %d новый статус: %s\n", number, nextStatus)
+	err = s.store.SetStatus(number, nextStatus)
+	if err != nil {
+		return err
+	}
 
-	return s.store.SetStatus(number, nextStatus)
-}
-
-func (s ParcelService) ChangeAddress(number int, address string) error {
-	return s.store.SetAddress(number, address)
-}
-
-func (s ParcelService) Delete(number int) error {
-	return s.store.Delete(number)
+	fmt.Printf("Статус посылки № %d изменён на %s\n", number, nextStatus)
+	return nil
 }
 
 func main() {
-	// настройте подключение к БД
+	// настраиваем подключение к БД
+	db, err := sql.Open("sqlite3", "tracker.db")
+	if err != nil {
+		fmt.Println("Failed to connect to database:", err)
+		return
+	}
+	defer db.Close()
 
-	store := // создайте объект ParcelStore функцией NewParcelStore
+	// инициализируем БД: создаём таблицу
+	err = InitDB(db)
+	if err != nil {
+		fmt.Println("Failed to initialize database:", err)
+		return
+	}
+
+	// создаём объект ParcelStore
+	store := NewParcelStore(db)
 	service := NewParcelService(store)
 
-	// регистрация посылки
-	client := 1
-	address := "Псков, д. Пушкина, ул. Колотушкина, д. 5"
-	p, err := service.Register(client, address)
+	// регистрируем посылки
+	p1, err := service.Register(1, "Москва, ул. Ленина, д. 1")
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Error registering parcel:", err)
 		return
 	}
 
-	// изменение адреса
-	newAddress := "Саратов, д. Верхние Зори, ул. Козлова, д. 25"
-	err = service.ChangeAddress(p.Number, newAddress)
+	p2, err := service.Register(1, "Санкт‑Петербург, Невский пр., д. 10")
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Error registering parcel:", err)
 		return
 	}
 
-	// изменение статуса
-	err = service.NextStatus(p.Number)
+	_, err = service.Register(2, "Екатеринбург, ул. Мира, д. 5")
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Error registering parcel:", err)
 		return
 	}
 
-	// вывод посылок клиента
-	err = service.PrintClientParcels(client)
+	// выводим посылки клиента 1
+	err = service.PrintClientParcels(1)
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Error printing client parcels:", err)
 		return
 	}
 
-	// попытка удаления отправленной посылки
-	err = service.Delete(p.Number)
+	// меняем статусы
+	err = service.NextStatus(p1.Number)
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Error changing status:", err)
 		return
 	}
 
-	// вывод посылок клиента
-	// предыдущая посылка не должна удалиться, т.к. её статус НЕ «зарегистрирована»
-	err = service.PrintClientParcels(client)
+	err = service.NextStatus(p2.Number)
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Error changing status:", err)
 		return
 	}
 
-	// регистрация новой посылки
-	p, err = service.Register(client, address)
+	// снова выводим посылки клиента 1 с обновлёнными статусами
+	err = service.PrintClientParcels(1)
 	if err != nil {
-		fmt.Println(err)
-		return
-	}
-
-	// удаление новой посылки
-	err = service.Delete(p.Number)
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-
-	// вывод посылок клиента
-	// здесь не должно быть последней посылки, т.к. она должна была успешно удалиться
-	err = service.PrintClientParcels(client)
-	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Error printing client parcels:", err)
 		return
 	}
 }

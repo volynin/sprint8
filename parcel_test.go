@@ -6,15 +6,16 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
 )
 
 var (
 	// randSource источник псевдо случайных чисел.
 	// Для повышения уникальности в качестве seed
-	// используется текущее время в unix формате (в виде числа)
+
 	randSource = rand.NewSource(time.Now().UnixNano())
-	// randRange использует randSource для генерации случайных чисел
+
 	randRange = rand.New(randSource)
 )
 
@@ -31,57 +32,101 @@ func getTestParcel() Parcel {
 // TestAddGetDelete проверяет добавление, получение и удаление посылки
 func TestAddGetDelete(t *testing.T) {
 	// prepare
-	db, err := // настройте подключение к БД
-	store := NewParcelStore(db)
+	db, err := sql.Open("sqlite3", "test_tracker.db")
+
+	require.NoError(t, err)
+	defer db.Close()
+
+	store := setupTestDB(t)
 	parcel := getTestParcel()
 
 	// add
-	// добавьте новую посылку в БД, убедитесь в отсутствии ошибки и наличии идентификатора
+	id, err := store.Add(parcel)
+	require.NoError(t, err)
+	require.Greater(t, id, 0)
+	parcel.Number = id
 
 	// get
-	// получите только что добавленную посылку, убедитесь в отсутствии ошибки
-	// проверьте, что значения всех полей в полученном объекте совпадают со значениями полей в переменной parcel
+	got, err := store.Get(id)
+	require.NoError(t, err)
+	require.Equal(t, parcel.Number, got.Number)
+	require.Equal(t, parcel.Client, got.Client)
+	require.Equal(t, parcel.Status, got.Status)
+	require.Equal(t, parcel.Address, got.Address)
+	require.Equal(t, parcel.CreatedAt, got.CreatedAt)
 
 	// delete
-	// удалите добавленную посылку, убедитесь в отсутствии ошибки
-	// проверьте, что посылку больше нельзя получить из БД
+	err = store.Delete(id)
+	require.NoError(t, err)
+
+	// check that parcel is deleted
+	_, err = store.Get(id)
+	require.Error(t, err)
 }
 
 // TestSetAddress проверяет обновление адреса
 func TestSetAddress(t *testing.T) {
 	// prepare
-	db, err := // настройте подключение к БД
+	db, err := sql.Open("sqlite3", "test_tracker.db")
+
+	require.NoError(t, err)
+	defer db.Close()
+
+	store := setupTestDB(t)
 
 	// add
-	// добавьте новую посылку в БД, убедитесь в отсутствии ошибки и наличии идентификатора
+	parcel := getTestParcel()
+	id, err := store.Add(parcel)
+	require.NoError(t, err)
+	require.Greater(t, id, 0)
 
 	// set address
-	// обновите адрес, убедитесь в отсутствии ошибки
 	newAddress := "new test address"
+	err = store.SetAddress(id, newAddress)
+	require.NoError(t, err)
 
 	// check
-	// получите добавленную посылку и убедитесь, что адрес обновился
+	got, err := store.Get(id)
+	require.NoError(t, err)
+	require.Equal(t, newAddress, got.Address)
 }
 
 // TestSetStatus проверяет обновление статуса
 func TestSetStatus(t *testing.T) {
 	// prepare
-	db, err := // настройте подключение к БД
+	db, err := sql.Open("sqlite3", "test_tracker.db")
+
+	require.NoError(t, err)
+	defer db.Close()
+
+	store := setupTestDB(t)
 
 	// add
-	// добавьте новую посылку в БД, убедитесь в отсутствии ошибки и наличии идентификатора
+	parcel := getTestParcel()
+	id, err := store.Add(parcel)
+	require.NoError(t, err)
+	require.Greater(t, id, 0)
 
 	// set status
-	// обновите статус, убедитесь в отсутствии ошибки
+	newStatus := ParcelStatusSent
+	err = store.SetStatus(id, newStatus)
+	require.NoError(t, err)
 
 	// check
-	// получите добавленную посылку и убедитесь, что статус обновился
+	got, err := store.Get(id)
+	require.NoError(t, err)
+	require.Equal(t, newStatus, got.Status)
 }
 
 // TestGetByClient проверяет получение посылок по идентификатору клиента
 func TestGetByClient(t *testing.T) {
 	// prepare
-	db, err := // настройте подключение к БД
+	db, err := sql.Open("sqlite3", "test_tracker.db")
+
+	require.NoError(t, err)
+	defer db.Close()
+
+	store := setupTestDB(t)
 
 	parcels := []Parcel{
 		getTestParcel(),
@@ -98,7 +143,9 @@ func TestGetByClient(t *testing.T) {
 
 	// add
 	for i := 0; i < len(parcels); i++ {
-		id, err := // добавьте новую посылку в БД, убедитесь в отсутствии ошибки и наличии идентификатора
+		id, err := store.Add(parcels[i])
+		require.NoError(t, err)
+		require.Greater(t, id, 0)
 
 		// обновляем идентификатор добавленной у посылки
 		parcels[i].Number = id
@@ -108,14 +155,83 @@ func TestGetByClient(t *testing.T) {
 	}
 
 	// get by client
-	storedParcels, err := // получите список посылок по идентификатору клиента, сохранённого в переменной client
-	// убедитесь в отсутствии ошибки
-	// убедитесь, что количество полученных посылок совпадает с количеством добавленных
+	storedParcels, err := store.GetByClient(client)
+	require.NoError(t, err)
+	require.Len(t, storedParcels, len(parcels))
 
 	// check
 	for _, parcel := range storedParcels {
-		// в parcelMap лежат добавленные посылки, ключ - идентификатор посылки, значение - сама посылка
-		// убедитесь, что все посылки из storedParcels есть в parcelMap
-		// убедитесь, что значения полей полученных посылок заполнены верно
+		expected, exists := parcelMap[parcel.Number]
+		require.True(t, exists, "parcel with number %d not found in expected map", parcel.Number)
+
+		require.Equal(t, expected.Client, parcel.Client)
+		require.Equal(t, expected.Status, parcel.Status)
+		require.Equal(t, expected.Address, parcel.Address)
+		require.Equal(t, expected.CreatedAt, parcel.CreatedAt)
 	}
+}
+
+// TestSetAddressNotRegistered проверяет, что нельзя изменить адрес для посылки не в статусе registered
+func TestSetAddressNotRegistered(t *testing.T) {
+	// prepare
+	db, err := sql.Open("sqlite3", "test_tracker.db")
+
+	require.NoError(t, err)
+	defer db.Close()
+
+	store := setupTestDB(t)
+
+	// add parcel
+	parcel := getTestParcel()
+	id, err := store.Add(parcel)
+	require.NoError(t, err)
+	require.Greater(t, id, 0)
+
+	// change status to sent
+	err = store.SetStatus(id, ParcelStatusSent)
+	require.NoError(t, err)
+
+	// try to change address for sent parcel
+	newAddress := "another address"
+	err = store.SetAddress(id, newAddress)
+	require.Error(t, err)
+}
+
+// TestDeleteNotRegistered проверяет, что нельзя удалить посылку не в статусе registered
+func TestDeleteNotRegistered(t *testing.T) {
+	// prepare
+	db, err := sql.Open("sqlite3", "test_tracker.db")
+
+	require.NoError(t, err)
+	defer db.Close()
+
+	store := setupTestDB(t)
+
+	// add parcel
+	parcel := getTestParcel()
+	id, err := store.Add(parcel)
+	require.NoError(t, err)
+	require.Greater(t, id, 0)
+
+	err = store.SetStatus(id, ParcelStatusSent)
+	require.NoError(t, err)
+
+	err = store.Delete(id)
+	require.Error(t, err)
+}
+
+func setupTestDB(t *testing.T) ParcelStore {
+	db, err := sql.Open("sqlite3", "test_tracker.db")
+
+	require.NoError(t, err)
+
+	// Инициализируем БД: создаём таблицу
+	err = InitDB(db)
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		db.Close()
+	})
+
+	return NewParcelStore(db)
 }
